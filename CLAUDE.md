@@ -46,7 +46,7 @@ as a CI artifact. Commits end with the `Co-Authored-By` line the session asks fo
 
 Done: phases 0–9 (8 = local API + `venecita` CLI, see `docs/API.md`; 9 = Windows backend), redesigned settings (Apple style), tray menu with
 icons and shortcuts, auto-arrange, dim layer, focus mode, copying rules between layouts,
-security fixes. Latest release: `v0.1.6` (`v0.1.1` was tagged but never published: its macOS
+security fixes. Latest release: `v0.1.7` (`v0.1.1` was tagged but never published: its macOS
 job was cancelled; the workflow now publishes when Windows succeeds even if macOS fails).
 
 New in 0.1.3 (user feedback, 2026-10-28): connected displays the layout doesn't use are
@@ -97,7 +97,7 @@ New in 0.1.6: layouts can be forced by hand: `activate_layout` (by name, in
 the active profile, while it fits), `next_layout` (default `ctrl+alt+9`), `auto_layout`; the
 tray has a "Layout" submenu next to "Profile", and choosing a profile resets the layout choice.
 
-Unreleased (#8): layouts have `primary` (focus mode enlarges the window on that display and
+New in 0.1.7 (#8): layouts have `primary` (focus mode enlarges the window on that display and
 puts it back on exit) and `arrangement` (display positions for the editor only; set by
 dragging a display's title bar, "Primary" button; geometry in `settings/gui/desk.rs`).
 
