@@ -55,8 +55,7 @@ focus mode ends when any other window gets the focus; minimized/hidden windows l
 stack and tab bar, no tab bars in focus mode; first run is paused until a layout has a rule;
 the local API is off by default and a start failure shows in the tray; issue templates.
 Still to do from that feedback, in order: per-display grid
-default (#3), Stage Manager warning (#10), onboarding wizard, monitor arrangement in the
-editor (#8), uninstall docs (#6). `main` stays unprotected for now.
+default (#3), Stage Manager warning (#10), onboarding wizard, uninstall docs (#6). `main` stays unprotected for now.
 
 New in 0.1.4: the Windows installer is an Inno Setup `setup.exe` (wizard, starts the app,
 removes the old MSI), and Settings › General has an Updates card (current/latest version;
@@ -97,5 +96,9 @@ the dim layer.
 New in 0.1.6: layouts can be forced by hand: `activate_layout` (by name, in
 the active profile, while it fits), `next_layout` (default `ctrl+alt+9`), `auto_layout`; the
 tray has a "Layout" submenu next to "Profile", and choosing a profile resets the layout choice.
+
+Unreleased (#8): layouts have `primary` (focus mode enlarges the window on that display and
+puts it back on exit) and `arrangement` (display positions for the editor only; set by
+dragging a display's title bar, "Primary" button; geometry in `settings/gui/desk.rs`).
 
 Next: a Linux tray app if wanted, Developer ID signing / notarization.

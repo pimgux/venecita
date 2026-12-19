@@ -253,3 +253,41 @@ fn starter_config_has_no_rules_yet() {
         .has_rules());
     assert!(Config::from_toml_str(EXAMPLE).unwrap().has_rules());
 }
+
+#[test]
+fn primary_display_and_arrangement() {
+    let toml = r#"
+        [[displays]]
+        id = "lg43"
+        match = { name = "LG" }
+        [[displays]]
+        id = "laptop"
+        match = { builtin = true }
+        [[profiles]]
+        name = "P"
+        [[profiles.layouts]]
+        name = "L"
+        displays = ["lg43", "laptop"]
+        primary = "lg43"
+        arrangement = { lg43 = { x = 0, y = 0 }, laptop = { x = 640, y = 2160 } }
+    "#;
+    let c = Config::from_toml_str(toml).unwrap();
+    let layout = &c.profiles[0].layouts[0];
+    assert_eq!(layout.primary.as_deref(), Some("lg43"));
+    assert_eq!(
+        layout.arrangement.get("laptop"),
+        Some(&DisplayOffset { x: 640, y: 2160 })
+    );
+    let back = Config::from_toml_str(&c.to_toml_string().unwrap()).unwrap();
+    assert_eq!(back, c);
+
+    // Both must name displays of the layout.
+    let errors = errors_of(
+        &toml
+            .replace("primary = \"lg43\"", "primary = \"other\"")
+            .replace("laptop = { x", "tv = { x"),
+    );
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[0].starts_with("profiles[0].layouts[0].primary"));
+    assert!(errors[1].starts_with("profiles[0].layouts[0].arrangement.tv"));
+}

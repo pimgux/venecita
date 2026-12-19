@@ -8,6 +8,9 @@
 //!   the next one below.
 //! * The dynamic zone can be resized by its edges; it is moved with "Mark as dynamic zone",
 //!   because it often fills a whole display and its body must stay free for new zones.
+//! * Each display has a title bar: drag it to put the display where it is on the desk
+//!   (stored in the layout's `arrangement`), and click its "Primary" button to make it the
+//!   layout's primary display (focus mode brings windows to it).
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +19,7 @@ use venecita_core::config::{Layout, Placement};
 use venecita_core::display::{resolve_displays, unused_displays};
 use venecita_core::grid::{GridSize, Zone};
 
+use super::desk;
 use super::displays;
 use super::rule_color;
 use super::theme::{self, Icons, Kind};
@@ -32,6 +36,12 @@ const DISPLAY_HEIGHT: std::ops::RangeInclusive<f32> = 110.0..=420.0;
 /// How close to an edge, in points, the pointer must be (inside or outside the zone) to
 /// resize instead of move.
 const EDGE_GRAB: f32 = 6.0;
+/// Height of a display's title bar (its name, grid and primary star), in points.
+const TITLE_BAR: f32 = 20.0;
+/// Space left between displays drawn side by side, in points.
+const DISPLAY_GAP: f32 = 8.0;
+/// How close, in points on screen, a dragged display's edge snaps to another one's.
+const DISPLAY_SNAP: f32 = 14.0;
 
 /// Something on a display that can be dragged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +61,22 @@ struct ItemDrag {
     edges: Edges,
     /// Where the item would go if released now.
     preview: Placement,
+}
+
+/// A display being moved on the desk by its title bar.
+#[derive(Debug, Clone)]
+struct DisplayDrag {
+    /// Index in the layout's `displays`.
+    index: usize,
+    /// The desk when the drag started (points).
+    rects: Vec<venecita_core::Rect>,
+    /// Their bounds and the scale, kept for the whole drag so the drawing doesn't shift.
+    bounds: venecita_core::Rect,
+    scale: f64,
+    /// How far the pointer moved, in screen points.
+    moved: egui::Vec2,
+    /// Where the display would go if released now (points).
+    preview: venecita_core::Rect,
 }
 
 /// Where a display was drawn, so a drag can continue onto another display.
@@ -180,6 +206,8 @@ pub(super) struct State {
     error: Option<String>,
     /// A rule or the dynamic zone being dragged.
     item_drag: Option<ItemDrag>,
+    /// A display being moved on the desk.
+    display_drag: Option<DisplayDrag>,
     /// "Draw a new zone": the next drag draws a zone even over existing ones.
     draw_new: bool,
     /// Displays drawn in the previous frame (a drag can end on any of them).
@@ -396,39 +424,53 @@ pub(super) fn show(
         clear_selection(state);
     }
 
-    // --- The displays, to scale ---
+    // --- The displays, to scale and where they are on the desk ---
     let resolved = resolve_displays(&config.displays, displays.connected());
-    let size_of = |id: &str| {
+    let frame_of = |id: &str| {
         resolved
             .iter()
             .find(|r| r.def_id == id)
             .and_then(|r| displays.connected().iter().find(|d| d.handle == r.handle))
-            .map(|d| (d.frame.w, d.frame.h))
-            .unwrap_or(FALLBACK_SIZE)
+            .map(|d| d.frame)
     };
-    let sizes: Vec<(f64, f64)> = layout.displays.iter().map(|id| size_of(id)).collect();
+    let sizes: Vec<(f64, f64)> = layout
+        .displays
+        .iter()
+        .map(|id| frame_of(id).map_or(FALLBACK_SIZE, |f| (f.w, f.h)))
+        .collect();
+    let system: Vec<Option<(f64, f64)>> = layout
+        .displays
+        .iter()
+        .map(|id| frame_of(id).map(|f| (f.x, f.y)))
+        .collect();
+    let rects = desk::arrange(&layout.displays, &sizes, &layout.arrangement, &system);
+    if state
+        .display_drag
+        .as_ref()
+        .is_some_and(|d| d.rects.len() != rects.len())
+    {
+        state.display_drag = None;
+    }
     // The displays get a share of the window's height, so the whole page fits in it.
     let max_display_height = ((ui.available_height() - 40.0) * DISPLAYS_SHARE)
         .clamp(*DISPLAY_HEIGHT.start(), *DISPLAY_HEIGHT.end());
     let mut commit = None;
+    let mut arrangement = None;
+    let mut primary = None;
     theme::card(ui, None, |ui| {
-        let spacing = 16.0;
-        let total_w: f64 = sizes.iter().map(|s| s.0).sum();
-        let max_h = sizes.iter().map(|s| s.1).fold(1.0, f64::max);
-        let avail = ui.available_width() - spacing * layout.displays.len() as f32;
-        let scale =
-            (f64::from(avail) / total_w.max(1.0)).min(f64::from(max_display_height) / max_h);
-
         // First run: Venecita waits (paused) until the first zone has its apps.
         if !config.has_rules() {
             ui.colored_label(ui.visuals().warn_fg_color, i18n.get("setup-pending"));
         }
-        ui.horizontal(|ui| {
-            ui.label(
+        ui.add(
+            egui::Label::new(
                 egui::RichText::new(i18n.get("drag-hint"))
                     .small()
                     .color(theme::subtle(ui)),
-            );
+            )
+            .wrap(),
+        );
+        ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (kind, label) = if state.draw_new {
                     (Kind::Primary, i18n.get("draw-new-zone-active"))
@@ -441,38 +483,191 @@ pub(super) fn show(
                 {
                     state.draw_new = !state.draw_new;
                 }
+                if !layout.arrangement.is_empty()
+                    && theme::button(ui, Kind::Secondary, None, i18n.get("reset-arrangement"))
+                        .on_hover_text(i18n.get("reset-arrangement-hint"))
+                        .clicked()
+                {
+                    arrangement = Some(Default::default());
+                }
             });
         });
         if state.draw_new && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             state.draw_new = false;
         }
         state.canvases = std::mem::take(&mut state.canvases_next);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = spacing;
-            for (id, (w, h)) in layout.displays.iter().zip(&sizes) {
-                let grid = config.grid_for(id);
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!("{id}  ·  {}×{}", grid.cols, grid.rows))
-                            .small()
-                            .color(theme::subtle(ui)),
-                    );
-                    let size = egui::vec2((w * scale) as f32, (h * scale) as f32);
-                    let canvas = Canvas {
-                        id: id.clone(),
-                        // Replaced by the real rectangle once allocated.
-                        rect: egui::Rect::NOTHING,
-                        grid,
-                    };
-                    let label = i18n.get("dynamic-zone");
-                    if let Some(c) = display_canvas(ui, state, &layout, canvas, size, &label, icons)
-                    {
-                        commit = Some(c);
-                    }
+
+        // Scale the desk to the card; while a display is dragged, keep the drawing still.
+        let (bounds, scale) = match &state.display_drag {
+            Some(d) => (d.bounds, d.scale),
+            None => {
+                let bounds = desk::bounds(&rects);
+                let tallest = sizes.iter().map(|s| s.1).fold(1.0, f64::max);
+                // Displays on top of each other get a little more height.
+                let max_h = f64::from(max_display_height) * (bounds.h / tallest).clamp(1.0, 1.6);
+                let scale = (f64::from(ui.available_width()) / bounds.w.max(1.0))
+                    .min(max_h / bounds.h.max(1.0));
+                (bounds, scale)
+            }
+        };
+        let (area, _) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), (bounds.h * scale) as f32),
+            egui::Sense::hover(),
+        );
+        let to_screen = |r: &venecita_core::Rect| {
+            egui::Rect::from_min_size(
+                area.min
+                    + egui::vec2(
+                        ((r.x - bounds.x) * scale) as f32,
+                        ((r.y - bounds.y) * scale) as f32,
+                    ),
+                egui::vec2((r.w * scale) as f32, (r.h * scale) as f32),
+            )
+            .shrink(DISPLAY_GAP / 2.0)
+        };
+        let shown: Vec<venecita_core::Rect> = match &state.display_drag {
+            Some(d) => {
+                let mut r = d.rects.clone();
+                r[d.index] = d.preview;
+                r
+            }
+            None => rects.clone(),
+        };
+        // The dragged display is drawn last, over the others.
+        let dragged = state.display_drag.as_ref().map(|d| d.index);
+        let mut order: Vec<usize> = (0..layout.displays.len()).collect();
+        order.sort_by_key(|i| Some(*i) == dragged);
+        for i in order {
+            let id = &layout.displays[i];
+            let grid = config.grid_for(id);
+            let screen = to_screen(&shown[i]);
+            let is_primary = layout.primary.as_deref() == Some(id.as_str());
+            let bar = egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), TITLE_BAR));
+            // The "Primary" button, at the right end of the title bar.
+            let button_text = i18n.get("primary-display");
+            let text_width = ui
+                .painter()
+                .layout_no_wrap(
+                    button_text.clone(),
+                    egui::FontId::proportional(10.5),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x;
+            let button = egui::Rect::from_min_max(
+                egui::pos2(bar.max.x - text_width - 16.0, bar.min.y + 3.0),
+                egui::pos2(bar.max.x - 3.0, bar.max.y - 3.0),
+            );
+            let bar_response =
+                ui.interact(bar, ui.id().with(("display-bar", id)), egui::Sense::drag());
+            let button_response = ui.interact(
+                button,
+                ui.id().with(("display-primary", id)),
+                egui::Sense::click(),
+            );
+            title_bar(
+                ui,
+                bar,
+                button,
+                &format!("{id}  ·  {}×{}", grid.cols, grid.rows),
+                &button_text,
+                is_primary,
+                button_response.hovered(),
+            );
+            let hint = if is_primary {
+                i18n.get("primary-display-on")
+            } else {
+                i18n.get("primary-display-off")
+            };
+            if button_response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                primary = Some((!is_primary).then(|| id.clone()));
+            }
+
+            // Moving the display by its title bar.
+            if bar_response.hovered() && state.display_drag.is_none() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            if bar_response.drag_started() {
+                state.display_drag = Some(DisplayDrag {
+                    index: i,
+                    rects: rects.clone(),
+                    bounds,
+                    scale,
+                    moved: egui::Vec2::ZERO,
+                    preview: rects[i],
                 });
             }
-        });
+            let mut overlapping = false;
+            if let Some(drag) = state.display_drag.as_mut().filter(|d| d.index == i) {
+                let others: Vec<venecita_core::Rect> = drag
+                    .rects
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, r)| *r)
+                    .collect();
+                if bar_response.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    drag.moved += bar_response.drag_delta();
+                    let start = drag.rects[i];
+                    let moved = venecita_core::Rect::new(
+                        start.x + f64::from(drag.moved.x) / drag.scale,
+                        start.y + f64::from(drag.moved.y) / drag.scale,
+                        start.w,
+                        start.h,
+                    );
+                    drag.preview = desk::snap(moved, &others, f64::from(DISPLAY_SNAP) / drag.scale);
+                }
+                overlapping = desk::overlaps_any(&drag.preview, &others);
+                if bar_response.drag_stopped() {
+                    // Displays can't cover each other: such a drop is undone.
+                    if !overlapping && drag.preview != drag.rects[i] {
+                        let mut placed = drag.rects.clone();
+                        placed[i] = drag.preview;
+                        arrangement = Some(desk::offsets(&layout.displays, &placed));
+                    }
+                    state.display_drag = None;
+                }
+            }
+
+            let canvas_rect = egui::Rect::from_min_max(
+                egui::pos2(screen.min.x, bar.max.y + 2.0),
+                egui::pos2(screen.max.x, screen.max.y.max(bar.max.y + 12.0)),
+            );
+            let canvas = Canvas {
+                id: id.clone(),
+                // Replaced by the real rectangle once allocated.
+                rect: egui::Rect::NOTHING,
+                grid,
+            };
+            let label = i18n.get("dynamic-zone");
+            if let Some(c) = display_canvas(ui, state, &layout, canvas, canvas_rect, &label, icons)
+            {
+                commit = Some(c);
+            }
+            if overlapping {
+                ui.painter().rect_stroke(
+                    screen,
+                    4.0,
+                    egui::Stroke::new(2.0_f32, ui.visuals().error_fg_color),
+                );
+            }
+        }
     });
+    if let Some(arrangement) = arrangement {
+        if let Err(e) = model.set_display_arrangement(state.profile, state.layout, &arrangement) {
+            state.notice = Some(e);
+        }
+    }
+    if let Some(primary) = primary {
+        if let Err(e) = model.set_primary_display(state.profile, state.layout, primary.as_deref()) {
+            state.notice = Some(e);
+        }
+    }
 
     // A drag that ended: apply it to the configuration.
     if let Some((target, placement)) = commit {
@@ -764,16 +959,73 @@ fn app_name(state: &State, app: &str) -> String {
 
 /// Draws one display with its grid, rules, dynamic zone and selection, and handles the
 /// clicks and drags on it. Returns a move or resize to apply when a drag ends here.
+/// A display's title bar: its name and grid, and the "Primary" button (filled when the
+/// display is the layout's primary one).
+fn title_bar(
+    ui: &egui::Ui,
+    bar: egui::Rect,
+    button: egui::Rect,
+    text: &str,
+    button_text: &str,
+    primary: bool,
+    button_hovered: bool,
+) {
+    let visuals = ui.visuals();
+    let painter = ui.painter_at(bar);
+    let accent = visuals.selection.bg_fill;
+    let fill = if primary {
+        accent.gamma_multiply(0.45)
+    } else {
+        visuals.widgets.inactive.weak_bg_fill
+    };
+    painter.rect_filled(bar, 4.0, fill);
+    painter.text(
+        egui::pos2(bar.min.x + 6.0, bar.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(11.0),
+        visuals.text_color(),
+    );
+    let (button_fill, stroke, text_color) = if primary {
+        (accent, egui::Stroke::NONE, egui::Color32::WHITE)
+    } else if button_hovered {
+        (
+            visuals.widgets.hovered.weak_bg_fill,
+            egui::Stroke::new(1.0_f32, accent),
+            visuals.text_color(),
+        )
+    } else {
+        (
+            egui::Color32::TRANSPARENT,
+            egui::Stroke::new(1.0_f32, visuals.weak_text_color()),
+            visuals.weak_text_color(),
+        )
+    };
+    painter.rect(button, 7.0, button_fill, stroke);
+    painter.text(
+        button.center(),
+        egui::Align2::CENTER_CENTER,
+        button_text,
+        egui::FontId::proportional(10.5),
+        text_color,
+    );
+}
+
 fn display_canvas(
     ui: &mut egui::Ui,
     state: &mut State,
     layout: &Layout,
     canvas: Canvas,
-    size: egui::Vec2,
+    rect: egui::Rect,
     dynamic_label: &str,
     icons: &mut Icons,
 ) -> Option<(Target, Placement)> {
-    let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
+    let response = ui.interact(
+        rect,
+        ui.id().with(("display-canvas", &canvas.id)),
+        egui::Sense::click_and_drag(),
+    );
+    let painter = ui.painter_at(rect);
     let canvas = Canvas {
         rect: response.rect,
         ..canvas
@@ -1159,6 +1411,7 @@ fn clear_selection(state: &mut State) {
     state.editing_rule = None;
     state.drag_from = None;
     state.item_drag = None;
+    state.display_drag = None;
     state.apps.clear();
     state.error = None;
 }

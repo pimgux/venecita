@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, InlineTable, Item, Table};
-use venecita_core::config::{Config, ConfigError, Language, Placement};
+use venecita_core::config::{Config, ConfigError, DisplayOffset, Language, Placement};
 use venecita_core::display::{resolve_displays, DisplayDef, DisplayInfo, DisplayMatcher};
 use venecita_core::grid::{GridSize, Zone};
 
@@ -319,6 +319,20 @@ impl SettingsModel {
                 if let Some(ids) = ids {
                     layout["displays"] = string_array(&ids);
                 }
+                if layout.get("primary").and_then(Item::as_str) == Some(from) {
+                    layout["primary"] = toml_edit::value(into);
+                }
+                if let Some(arrangement) = layout
+                    .get_mut("arrangement")
+                    .and_then(Item::as_table_like_mut)
+                {
+                    // `into` keeps its own place if it had one.
+                    if let Some(pos) = arrangement.remove(from) {
+                        if !arrangement.contains_key(into) {
+                            arrangement.insert(into, pos);
+                        }
+                    }
+                }
                 retarget_placement(layout.get_mut("dynamic_zone"), from, into);
                 if let Some(rules) = layout
                     .get_mut("rules")
@@ -494,7 +508,103 @@ impl SettingsModel {
                 ));
             }
         }
-        self.layout_table_mut(profile_idx, layout_idx)?["displays"] = string_array(displays);
+        let table = self.layout_table_mut(profile_idx, layout_idx)?;
+        table["displays"] = string_array(displays);
+        // The primary display and the editor's arrangement only name displays of the layout.
+        let kept = |id: &str| displays.iter().any(|d| d == id);
+        if table
+            .get("primary")
+            .and_then(Item::as_str)
+            .is_some_and(|id| !kept(id))
+        {
+            table.remove("primary");
+        }
+        if let Some(arrangement) = table
+            .get_mut("arrangement")
+            .and_then(Item::as_table_like_mut)
+        {
+            let dropped: Vec<String> = arrangement
+                .iter()
+                .map(|(id, _)| id.to_string())
+                .filter(|id| !kept(id))
+                .collect();
+            for id in dropped {
+                arrangement.remove(&id);
+            }
+            if arrangement.is_empty() {
+                table.remove("arrangement");
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// Makes a display of the layout its primary one (focus mode brings windows to it), or
+    /// clears it with `None`.
+    pub fn set_primary_display(
+        &mut self,
+        profile_idx: usize,
+        layout_idx: usize,
+        display: Option<&str>,
+    ) -> Result<(), String> {
+        let layout = self
+            .config
+            .profiles
+            .get(profile_idx)
+            .and_then(|p| p.layouts.get(layout_idx))
+            .ok_or_else(|| format!("no layout at index {profile_idx}/{layout_idx}"))?;
+        if let Some(id) = display {
+            if !layout.displays.iter().any(|d| d == id) {
+                return Err(format!("`{id}` is not one of this layout's displays"));
+            }
+        }
+        let table = self.layout_table_mut(profile_idx, layout_idx)?;
+        match display {
+            Some(id) => table["primary"] = toml_edit::value(id),
+            None => {
+                table.remove("primary");
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// Stores where the layout's displays sit on the desk (top-left corners, in points).
+    /// The positions are shifted so the top-left most display starts at 0, 0; displays
+    /// that are not in the layout are left out.
+    pub fn set_display_arrangement(
+        &mut self,
+        profile_idx: usize,
+        layout_idx: usize,
+        arrangement: &std::collections::BTreeMap<String, DisplayOffset>,
+    ) -> Result<(), String> {
+        let displays = self
+            .config
+            .profiles
+            .get(profile_idx)
+            .and_then(|p| p.layouts.get(layout_idx))
+            .ok_or_else(|| format!("no layout at index {profile_idx}/{layout_idx}"))?
+            .displays
+            .clone();
+        let placed: Vec<(&String, DisplayOffset)> = displays
+            .iter()
+            .filter_map(|id| arrangement.get(id).map(|o| (id, *o)))
+            .collect();
+        let min_x = placed.iter().map(|(_, o)| o.x).min().unwrap_or(0);
+        let min_y = placed.iter().map(|(_, o)| o.y).min().unwrap_or(0);
+        let mut value = InlineTable::new();
+        for (id, o) in &placed {
+            let mut pos = InlineTable::new();
+            pos.insert("x", i64::from(o.x - min_x).into());
+            pos.insert("y", i64::from(o.y - min_y).into());
+            value.insert(id.as_str(), pos.into());
+        }
+        let table = self.layout_table_mut(profile_idx, layout_idx)?;
+        if value.is_empty() {
+            table.remove("arrangement");
+        } else {
+            table["arrangement"] = toml_edit::value(value);
+        }
         self.refresh();
         Ok(())
     }

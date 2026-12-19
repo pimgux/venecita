@@ -999,6 +999,37 @@ fn focus_mode_enlarges_dims_and_restores_exactly() {
 }
 
 #[test]
+fn focus_mode_brings_the_window_to_the_primary_display_and_back() {
+    let mut config = Config::from_toml_str(EXAMPLE).unwrap();
+    config.profiles[0].layouts[0].primary = Some("lg43".into());
+    let mut desk = Desk::with_config(setups::home_open(), config);
+    // Slack has no rule: it goes to the dynamic zone, on the laptop.
+    let slack = desk.open(SLACK);
+    desk.focus(slack);
+    let home = desk.frame(slack);
+    assert!(setups::laptop()
+        .frame
+        .contains_point(home.center().0, home.center().1));
+
+    desk.driver.on_action(Action::FocusModeToggle);
+    assert_eq!(
+        desk.frame(slack),
+        big_on_lg(),
+        "enlarged on the primary display"
+    );
+    // Our own move to the other display is not the user dragging it away.
+    desk.fake.user_move(slack, big_on_lg());
+    desk.pump();
+    assert!(
+        in_a_stack(&desk, slack),
+        "still in the dynamic zone's stack"
+    );
+
+    desk.driver.on_action(Action::FocusModeToggle);
+    assert_eq!(desk.frame(slack), home, "back on the laptop, where it was");
+}
+
+#[test]
 fn a_minimized_window_leaves_its_stack_and_its_tab_bar() {
     let mut desk = Desk::new(setups::home_open());
     let a = desk.open(TERMINAL);

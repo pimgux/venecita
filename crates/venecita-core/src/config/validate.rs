@@ -166,6 +166,22 @@ pub(super) fn validate(config: &Config) -> Vec<ConfigError> {
             }
             let layout_displays: HashSet<&str> =
                 layout.displays.iter().map(String::as_str).collect();
+            if let Some(primary) = &layout.primary {
+                if !layout_displays.contains(primary.as_str()) {
+                    e.add(
+                        format!("{lpath}.primary"),
+                        format!("`{primary}` is not one of this layout's displays"),
+                    );
+                }
+            }
+            for id in layout.arrangement.keys() {
+                if !layout_displays.contains(id.as_str()) {
+                    e.add(
+                        format!("{lpath}.arrangement.{id}"),
+                        format!("`{id}` is not one of this layout's displays"),
+                    );
+                }
+            }
 
             if let Some(dz) = &layout.dynamic_zone {
                 check_placement(

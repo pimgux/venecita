@@ -5,6 +5,7 @@
 //! `config.toml` through [`SettingsModel`] and saves it; the running app's file watcher
 //! reloads the change. Connected displays are queried directly from the platform layer.
 
+mod desk;
 mod displays;
 mod general;
 mod hotkeys;

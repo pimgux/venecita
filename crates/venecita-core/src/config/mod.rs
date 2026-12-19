@@ -288,12 +288,31 @@ pub struct Layout {
     /// Display ids this layout needs. The layout is used when all of them are connected
     /// (the one needing the most displays wins).
     pub displays: Vec<String>,
+    /// The main display of this layout (one of `displays`). Focus mode brings the focused
+    /// window to it; without one, the window is enlarged on its own display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    /// Where each display sits on the desk, as drawn by the layout editor: the top-left
+    /// corner of each display, in points. Only the editor uses it; displays left out are
+    /// put to the right of the others.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub arrangement: BTreeMap<String, DisplayOffset>,
     /// Zone for windows without a rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_zone: Option<Placement>,
     /// Application placement rules.
     #[serde(default)]
     pub rules: Vec<Rule>,
+}
+
+/// Position of a display in a layout's [`Layout::arrangement`], in points.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayOffset {
+    /// Left edge.
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
 }
 
 /// A zone on a specific display.

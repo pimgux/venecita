@@ -28,6 +28,9 @@ the tray menu.
 | `size` | `0.8` | Fraction of the screen the focused window takes (0.3–1.0) |
 | `dim_opacity` | `0.55` | How dark the rest of the screen gets (0–1) |
 
+The window is enlarged on the active layout's `primary` display when it has one (and goes
+back to its place when focus mode ends), else on the display it is on.
+
 ## `[tabs]`
 
 | Key | Default | Description |
@@ -92,6 +95,8 @@ name = "Casa"
   [[profiles.layouts]]
   name = "Notebook abierta"
   displays = ["lg43", "laptop"]
+  primary = "lg43"
+  arrangement = { lg43 = { x = 0, y = 0 }, laptop = { x = 1164, y = 2160 } }
   dynamic_zone = { display = "laptop", col = 0, row = 0, w = 8, h = 4 }
 
     [[profiles.layouts.rules]]
@@ -108,6 +113,13 @@ name = "Casa"
   cells. The zone must fit inside the grid.
 - `dynamic_zone` is where windows go when they have no rule, or when the display in their
   rule is not connected.
+- `primary` (optional) is the layout's main display, one of `displays`: focus mode brings the
+  focused window to it. The "Primary" button on a display's title bar in the layout editor
+  sets it.
+- `arrangement` (optional) is where each display sits on the desk, as the top-left corner in
+  points, so the layout editor draws them as they are. It is written when a display is dragged
+  by its title bar in the editor; without it the editor uses the system's arrangement (or a
+  row, when a display isn't connected). It does not change the system's display settings.
 
 ### Identifying apps
 

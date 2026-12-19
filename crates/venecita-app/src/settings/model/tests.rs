@@ -804,3 +804,65 @@ displays = ["external"]
     assert_eq!(m.config().profiles[0].layouts[0].displays.len(), 2);
     assert!(m.is_valid(), "{:?}", m.errors());
 }
+
+#[test]
+fn primary_display_and_arrangement_are_kept_in_step() {
+    let mut m = model(DUPLICATED);
+    assert!(m.set_primary_display(0, 0, Some("nope")).is_err());
+    m.set_primary_display(0, 0, Some("laptop_2")).unwrap();
+    let arrangement = [
+        ("dell", DisplayOffset { x: 100, y: 50 }),
+        ("laptop_2", DisplayOffset { x: 2020, y: 900 }),
+        ("laptop", DisplayOffset { x: -1412, y: 950 }),
+    ]
+    .into_iter()
+    .map(|(id, o)| (id.to_string(), o))
+    .collect();
+    m.set_display_arrangement(0, 0, &arrangement).unwrap();
+    assert!(m.is_valid(), "{:?}", m.errors());
+    let both = &m.config().profiles[0].layouts[0];
+    assert_eq!(both.primary.as_deref(), Some("laptop_2"));
+    // Shifted so the left-most and top-most edges are at 0.
+    assert_eq!(both.arrangement["laptop"], DisplayOffset { x: 0, y: 900 });
+    assert_eq!(both.arrangement["dell"], DisplayOffset { x: 1512, y: 0 });
+    let text = m.to_toml_string();
+    assert!(
+        text.contains("primary = \"laptop_2\"") && text.contains("arrangement = {"),
+        "{text}"
+    );
+
+    // Merging moves the primary; `laptop` keeps its own place.
+    m.merge_display("laptop_2", "laptop").unwrap();
+    assert!(m.is_valid(), "{:?}", m.errors());
+    let both = &m.config().profiles[0].layouts[0];
+    assert_eq!(both.primary.as_deref(), Some("laptop"));
+    assert_eq!(both.arrangement.len(), 2);
+    assert_eq!(both.arrangement["laptop"], DisplayOffset { x: 0, y: 900 });
+
+    // Dropping a display from the layout forgets its place and its primary mark.
+    m.set_primary_display(0, 0, Some("dell")).unwrap();
+    m.set_rule(
+        0,
+        0,
+        1,
+        &["b.exe".into()],
+        &Placement {
+            display: "laptop".into(),
+            col: 0,
+            row: 0,
+            w: 4,
+            h: 4,
+        },
+    )
+    .unwrap();
+    m.set_layout_displays(0, 0, &["laptop".into()]).unwrap();
+    assert!(m.is_valid(), "{:?}", m.errors());
+    let both = &m.config().profiles[0].layouts[0];
+    assert_eq!(both.primary, None);
+    assert_eq!(both.arrangement.keys().collect::<Vec<_>>(), vec!["laptop"]);
+
+    m.set_primary_display(0, 0, None).unwrap();
+    m.set_display_arrangement(0, 0, &Default::default())
+        .unwrap();
+    assert!(!m.to_toml_string().contains("arrangement"));
+}

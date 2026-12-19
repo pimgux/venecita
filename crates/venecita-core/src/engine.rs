@@ -674,6 +674,11 @@ impl Engine {
             .map(|(_, l)| l)
     }
 
+    /// The active layout's primary display, if it has one and it is connected.
+    fn primary_display(&self) -> Option<&DisplayInfo> {
+        self.display(self.active_layout()?.primary.as_deref()?)
+    }
+
     /// The connected display a definition id resolved to.
     fn display(&self, def_id: &str) -> Option<&DisplayInfo> {
         let handle = &self.resolved.iter().find(|r| r.def_id == def_id)?.handle;
@@ -1149,9 +1154,11 @@ impl Engine {
         }
     }
 
-    /// Enlarges the focused window to `focus.size` of its display's work area, centered.
-    /// Windows Venecita must not move (ignored apps, dialogs) stay as they are; the rest
-    /// of the screen is dimmed all the same.
+    /// Enlarges the focused window to `focus.size` of a display's work area, centered: the
+    /// active layout's primary display if it has one (the window is brought there and goes
+    /// back when the mode ends), else the window's own display. Windows Venecita must not
+    /// move (ignored apps, dialogs) stay as they are; the rest of the screen is dimmed all
+    /// the same.
     fn enlarge_focused(&mut self) -> Vec<Command> {
         let Some(w) = self.focused_window() else {
             return Vec::new();
@@ -1159,7 +1166,7 @@ impl Engine {
         if any_app_matches(&self.config.general.ignore, &w.app) {
             return Vec::new();
         }
-        let Some(display) = self.display_of(&w.frame) else {
+        let Some(display) = self.primary_display().or_else(|| self.display_of(&w.frame)) else {
             return Vec::new();
         };
         let big = display.work_area.centered_scaled(self.config.focus.size);
