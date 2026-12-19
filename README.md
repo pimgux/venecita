@@ -47,6 +47,11 @@ with a shortcut.
 In the settings window you can duplicate a layout, copy it to another profile, or copy its
 rules to another layout. Rules on a display that the target layout doesn't use are skipped.
 
+The layout editor draws the monitors where they are on your desk: drag a monitor by its
+title bar to put it next to, above or below the others, as they really are (this doesn't
+change the system's display settings). The **Primary** button on a monitor's title bar makes
+it the layout's main monitor.
+
 ## Tabs and the dynamic zone
 
 When several windows share a zone (three Chrome windows, for example), they are stacked and
@@ -62,6 +67,9 @@ up scattered across the screen.
 Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>F</kbd>. The active window grows to about 80 % of the
 screen and everything else is dimmed. Press it again, or switch to another window
 (click it, <kbd>⌘</kbd><kbd>Tab</kbd>, a tab…), and it goes back to its place.
+
+If the layout has a **primary** monitor, the window is brought to it, wherever it was, and
+goes back to its own monitor afterwards.
 
 ![Focus mode: the active window is enlarged and the rest are dimmed](docs/images/focus-en.svg)
 
@@ -103,10 +111,12 @@ venecita profile activate Home
   monitor can have its own).
 - **Profiles and layouts** detected from the connected monitors.
 - **Tabs** for windows that share a zone, and a **dynamic zone** for apps without a rule.
-- **Focus mode**, and a dim layer that makes the focused window stand out.
+- **Focus mode**, on the layout's primary monitor if it has one, and a dim layer that makes
+  the focused window stand out.
 - **Arrange automatically**: if you move a window by hand, it goes back to its zone.
 - **Settings window** in English and Spanish, with a visual layout editor: drag on the grid
-  to create a zone, then move or resize it with the mouse.
+  to create a zone, then move or resize it with the mouse; arrange the monitors as they are
+  on your desk.
 - **Local API and CLI**, menu-bar or tray icon, launch at login, gaps between windows, and a
   list of ignored apps.
 

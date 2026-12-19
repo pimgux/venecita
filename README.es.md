@@ -48,6 +48,11 @@ En la ventana de ajustes podés duplicar una distribución, copiarla a otro perf
 reglas a otra distribución. Las reglas de una pantalla que la otra distribución no usa se
 saltean.
 
+El editor de distribución dibuja los monitores como están en tu escritorio: arrastrá un
+monitor por su barra para ponerlo al lado, arriba o abajo de los otros, como están de verdad
+(no cambia la configuración de pantallas del sistema). El botón **Principal** de la barra de
+un monitor lo marca como el monitor principal de la distribución.
+
 ## Pestañas y zona dinámica
 
 Cuando varias ventanas comparten una zona (por ejemplo, tres ventanas de Chrome), quedan
@@ -64,6 +69,9 @@ nuevas nunca quedan desparramadas por la pantalla.
 Apretá <kbd>⌃</kbd><kbd>⌥</kbd><kbd>F</kbd>. La ventana activa crece a cerca del 80 % de la
 pantalla y todo lo demás se oscurece. Apretalo de nuevo, o pasá a otra ventana (con un clic,
 <kbd>⌘</kbd><kbd>Tab</kbd>, una pestaña…), y vuelve a su lugar.
+
+Si la distribución tiene un monitor **principal**, la ventana va a ese monitor esté donde
+esté, y después vuelve al suyo.
 
 ![Modo foco: la ventana activa se agranda y las demás se oscurecen](docs/images/focus-es.svg)
 
@@ -106,11 +114,12 @@ venecita profile activate Casa
 - **Perfiles y distribuciones** que se eligen solos según los monitores conectados.
 - **Pestañas** para las ventanas que comparten zona, y una **zona dinámica** para las apps
   sin regla.
-- **Modo foco**, y una capa oscura que hace resaltar la ventana activa.
+- **Modo foco**, en el monitor principal de la distribución si tiene uno, y una capa oscura
+  que hace resaltar la ventana activa.
 - **Ordenar automáticamente**: si movés una ventana a mano, vuelve a su zona.
 - **Ventana de ajustes** en español e inglés, con un editor visual de distribuciones:
   arrastrá sobre la grilla para crear una zona y después movela o cambiale el tamaño con el
-  mouse.
+  mouse; acomodá los monitores como están en tu escritorio.
 - **API local y CLI**, ícono en la barra de menú o en la bandeja, inicio automático,
   separación entre ventanas y una lista de apps ignoradas.
 
